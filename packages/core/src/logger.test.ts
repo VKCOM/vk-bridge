@@ -6,6 +6,7 @@ import { createLogStore } from './logger/store.ts';
 import { createTap, removeTap } from './logger/tap.ts';
 import { autoAttachLogger } from './logger/auto.ts';
 import { attachLogger } from './logger/index.ts';
+import { whenBodyReady } from './logger/panel/index.ts';
 import {
   buildGroups,
   entryMatchesQuery,
@@ -385,6 +386,54 @@ describe('autoAttachLogger', () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe('whenBodyReady', () => {
+  it('runs immediately when the body already exists', () => {
+    const doc: any = { body: {}, readyState: 'complete', addEventListener() {} };
+    let calls = 0;
+    whenBodyReady(() => {
+      calls += 1;
+    }, doc);
+    assert.strictEqual(calls, 1);
+  });
+
+  it('waits for DOMContentLoaded while the document is parsing', async () => {
+    const listeners: Array<() => void> = [];
+    const doc: any = {
+      body: null,
+      readyState: 'loading',
+      addEventListener: (_type: string, cb: () => void) => listeners.push(cb),
+    };
+    let calls = 0;
+    whenBodyReady(() => {
+      calls += 1;
+    }, doc);
+    assert.strictEqual(calls, 0);
+    // The body appears by the time DOMContentLoaded fires.
+    doc.body = {};
+    for (const cb of listeners) {
+      cb();
+    }
+    assert.strictEqual(calls, 1);
+    // The fallback poll scheduled at startup must not fire a second onReady
+    // once done: wait past the 50ms poll interval and re-check.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.strictEqual(calls, 1);
+  });
+
+  it('polls until the body appears when parsing is already done', async () => {
+    const doc: any = { body: null, readyState: 'complete', addEventListener() {} };
+    let calls = 0;
+    whenBodyReady(() => {
+      calls += 1;
+    }, doc);
+    assert.strictEqual(calls, 0);
+    doc.body = {};
+    // The poll interval is 50ms; 150ms is comfortably past it.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.strictEqual(calls, 1);
   });
 });
 

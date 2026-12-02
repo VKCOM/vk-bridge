@@ -13,8 +13,57 @@ export type { PanelSendFn } from './row.ts';
 
 const MAX_VISIBLE = 200;
 
+/** Poll interval used while waiting for document.body. */
+const BODY_POLL_MS = 50;
+
+/** Give-up horizon for the body wait; the panel stays unmounted after it. */
+const BODY_WAIT_CAP_MS = 5000;
+
+/**
+ * Invokes `onReady` exactly once, as soon as `doc.body` becomes available:
+ * synchronously when the body already exists; when the document is still
+ * parsing (a script executing from `<head>`), on `DOMContentLoaded` — with a
+ * capped timer poll as the universal fallback (covers documents where
+ * DOMContentLoaded has already fired, or never will).
+ *
+ * Parameterized by `doc` so the scheduling logic is unit-testable without a DOM.
+ */
+export function whenBodyReady(onReady: () => void, doc: Document): void {
+  if (doc.body) {
+    onReady();
+    return;
+  }
+  const started = Date.now();
+  let done = false;
+  const tryMount = (): void => {
+    if (done) {
+      return;
+    }
+    if (doc.body) {
+      done = true;
+      onReady();
+      return;
+    }
+    if (Date.now() - started > BODY_WAIT_CAP_MS) {
+      // Give up silently — a document this exotic simply gets no panel.
+      done = true;
+      return;
+    }
+    setTimeout(tryMount, BODY_POLL_MS);
+  };
+  if (doc.readyState === 'loading') {
+    // Fast path: the body is guaranteed to exist by DOMContentLoaded.
+    doc.addEventListener('DOMContentLoaded', tryMount, { once: true });
+  }
+  tryMount();
+}
+
 /**
  * Mounts the overlay panel into the document body and wires it to the store.
+ * If `document.body` does not exist yet (e.g. a CDN-loaded script executing
+ * from `<head>`), the actual DOM insertion is deferred until the body is
+ * parsed; `show()` called before the mount is remembered and applied then.
+ *
  * Returns a control handle (`show`/`hide`).
  */
 export function mountPanel(store: LogStore, onSend?: PanelSendFn): PanelHandle {
@@ -81,8 +130,25 @@ export function mountPanel(store: LogStore, onSend?: PanelSendFn): PanelHandle {
   list.className = `${PREFIX}-list`;
 
   root.append(head, list);
-  document.body.appendChild(root);
-  document.body.appendChild(fab);
+
+  // The panel can be created before document.body exists (e.g. a CDN script
+  // in <head>): defer the DOM insertion instead of throwing. show()/hide()
+  // before the mount are remembered and applied once the body appears.
+  let mounted = false;
+  let showRequested = false;
+  let destroyed = false;
+
+  function mount(): void {
+    if (mounted || destroyed || !document.body) {
+      return;
+    }
+    mounted = true;
+    document.body.appendChild(root);
+    document.body.appendChild(fab);
+    if (showRequested) {
+      showPanel();
+    }
+  }
 
   const state: PanelState = {
     expanded: new Set<number>(),
@@ -249,6 +315,11 @@ export function mountPanel(store: LogStore, onSend?: PanelSendFn): PanelHandle {
 
   // Toggle logic: FAB opens the panel, hide button closes it back to the FAB.
   function showPanel(): void {
+    if (!mounted) {
+      // Body not parsed yet: open the panel as soon as it mounts.
+      showRequested = true;
+      return;
+    }
     root.style.display = 'flex';
     fab.style.display = 'none';
     const all = store.all();
@@ -258,6 +329,11 @@ export function mountPanel(store: LogStore, onSend?: PanelSendFn): PanelHandle {
   }
 
   function hidePanel(): void {
+    if (!mounted) {
+      // Not mounted yet: just drop the pending show request, if any.
+      showRequested = false;
+      return;
+    }
     root.style.display = 'none';
     fab.style.display = 'flex';
   }
@@ -370,6 +446,11 @@ export function mountPanel(store: LogStore, onSend?: PanelSendFn): PanelHandle {
   const unsub = store.onChange(scheduleRender);
   render();
 
+  // Mounted last: by now every closure the mount path can touch (showPanel,
+  // render, state) is initialized, so a synchronous mount (body already
+  // present) cannot observe a half-built panel.
+  whenBodyReady(mount, document);
+
   return {
     show() {
       showPanel();
@@ -378,6 +459,9 @@ export function mountPanel(store: LogStore, onSend?: PanelSendFn): PanelHandle {
       hidePanel();
     },
     destroy() {
+      // Prevent a deferred mount (body still absent) from inserting the nodes
+      // after destroy.
+      destroyed = true;
       unsub();
       root.remove();
       fab.remove();
