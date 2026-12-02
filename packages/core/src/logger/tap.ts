@@ -1,8 +1,8 @@
-import type { LogEntry, TapHandle, VKBridgeSendLike } from './types.ts';
+import type { LogEntry, TapHandle } from './types.ts';
 
 /** Minimal shape of the bridge needed by the tap. */
 interface TapBridge {
-  send: VKBridgeSendLike;
+  send: (method: any, props?: any) => any;
   subscribe: (listener: (event: any) => void) => void;
   unsubscribe?: (listener: (event: any) => void) => void;
   __setOnSend?: (fn?: (method: any, props: any) => void) => void;
@@ -58,7 +58,6 @@ export function createTap(bridge: TapBridge): TapHandle {
 
   return {
     pending,
-    origSend: bridge.send.bind(bridge) as VKBridgeSendLike,
     incomingListener,
     onSend,
   };

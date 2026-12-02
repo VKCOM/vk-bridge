@@ -38,16 +38,8 @@ export interface LoggerOptions {
 export interface TapHandle {
   /** Entries buffered while the logger module was loading. */
   pending: LogEntry[];
-  /** Original (unwrapped) send, to restore on attach. */
-  origSend: VKBridgeSendLike;
   /** Incoming listener subscribed by the tap, to unsubscribe on attach. */
   incomingListener: (event: any) => void;
   /** Outgoing hook registered via bridge.__setOnSend, to re-register on attach. */
   onSend: (method: any, props: any) => void;
 }
-
-/**
- * Minimal send signature used by the tap (avoids pulling complex generics
- * into the lightweight tap module).
- */
-export type VKBridgeSendLike = (method: any, props?: any) => any;

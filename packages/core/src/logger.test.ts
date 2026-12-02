@@ -4,6 +4,7 @@ import * as assert from 'node:assert';
 import { isLogEnabled } from './logger/detect.ts';
 import { createLogStore } from './logger/store.ts';
 import { createTap, removeTap } from './logger/tap.ts';
+import { autoAttachLogger } from './logger/auto.ts';
 import { attachLogger } from './logger/index.ts';
 import {
   buildGroups,
@@ -289,6 +290,100 @@ describe('attachLogger', () => {
       assert.strictEqual(typeof win.__vkBridgeLog.list, 'function');
     } finally {
       (globalThis as any).window = original;
+    }
+  });
+});
+
+describe('autoAttachLogger', () => {
+  function mockBridge() {
+    const subscribers: Array<(event: any) => void> = [];
+    let onSendFn: ((method: any, props: any) => void) | undefined;
+    const bridge: any = {
+      // Emulates promisifySend: invokes the onSend hook (if registered) with
+      // the final props before dispatching.
+      send: async (...args: any[]) => {
+        const [method, props] = args;
+        onSendFn?.(method, props);
+        return undefined;
+      },
+      subscribe: (fn: (event: any) => void) => subscribers.push(fn),
+      unsubscribe: (fn: (event: any) => void) => {
+        const i = subscribers.indexOf(fn);
+        if (i > -1) {
+          subscribers.splice(i, 1);
+        }
+      },
+      __setOnSend: (fn?: (method: any, props: any) => void) => {
+        onSendFn = fn;
+      },
+    };
+    return { bridge: bridge as VKBridge, subscribers, getOnSend: () => onSendFn };
+  }
+
+  // autoAttachLogger requires a browser-ish global scope: a window, and the
+  // activation flag read from localStorage.
+  function fakeBrowserScope(): () => void {
+    const g = globalThis as any;
+    const savedWindow = g.window;
+    const savedLocalStorage = g.localStorage;
+    g.window = {};
+    g.localStorage = {
+      getItem: (key: string) => (key === 'vk-bridge-log' ? '1' : null),
+    };
+    return () => {
+      if (savedWindow === undefined) {
+        delete g.window;
+      } else {
+        g.window = savedWindow;
+      }
+      if (savedLocalStorage === undefined) {
+        delete g.localStorage;
+      } else {
+        g.localStorage = savedLocalStorage;
+      }
+    };
+  }
+
+  it('removes the tap when the logger chunk fails to load', async () => {
+    const restore = fakeBrowserScope();
+    try {
+      const { bridge, subscribers, getOnSend } = mockBridge();
+      autoAttachLogger(bridge, () => Promise.reject(new Error('chunk failed')));
+      // Let the rejected dynamic import settle through .then/.catch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // The tap's onSend hook is cleared and its incoming listener is
+      // unsubscribed: nothing keeps buffering after the failed load.
+      assert.strictEqual(getOnSend(), undefined);
+      assert.strictEqual(subscribers.length, 0);
+      // The bridge itself keeps working.
+      await bridge.send('VKWebAppInit', {});
+    } finally {
+      restore();
+    }
+  });
+
+  it('attaches the logger module when the chunk loads', async () => {
+    const restore = fakeBrowserScope();
+    try {
+      const { bridge, getOnSend } = mockBridge();
+      const attached: Array<{ bridge: unknown; tap: any; hookAtAttach: unknown }> = [];
+      const loadStub: any = async () => ({
+        attachLogger: (b: unknown, tap: any) => {
+          attached.push({ bridge: b, tap, hookAtAttach: getOnSend() });
+        },
+        attachLoggerIfEnabled: () => null,
+      });
+      autoAttachLogger(bridge, loadStub);
+      // Let the dynamic import settle.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.strictEqual(attached.length, 1);
+      assert.strictEqual(attached[0].bridge, bridge);
+      // The tap was handed over with its outgoing hook already installed
+      // (the buffering window before the module finished loading).
+      assert.strictEqual(typeof attached[0].tap.onSend, 'function');
+      assert.strictEqual(typeof attached[0].hookAtAttach, 'function');
+    } finally {
+      restore();
     }
   });
 });
