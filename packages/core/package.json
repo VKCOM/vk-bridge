@@ -1,6 +1,6 @@
 {
   "name": "@vkontakte/vk-bridge",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "description": "Connects a Mini App with VK client",
   "license": "MIT",
   "type": "module",
@@ -9,6 +9,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./log": {
+      "types": "./dist/log.d.ts",
+      "import": "./dist/log.js",
+      "default": "./dist/log.js"
     },
     "./dist/browser.min.js": "./dist/browser.min.js",
     "./package.json": "./package.json"

@@ -48,7 +48,9 @@ jobs:
         uses: ./.github/actions/publish-workflow-3-validation
 
       - name: Update npm
-        run: npm install -g npm@latest
+        # Фиксируем мажор npm: npm@latest периодически отбрасывает поддержку веток Node,
+        # на которых стоит .nvmrc (12.x не ставится на Node 25) — это валило публикацию
+        run: npm install -g npm@11
         shell: bash
 
       - name: Pack package
