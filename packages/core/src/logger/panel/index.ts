@@ -8,10 +8,14 @@ import { buildGroups, entryMatchesQuery, isBridgeEvent, countUnseen } from './gr
 import { makeDraggable } from './drag.ts';
 import type { PanelSendFn, PanelState } from './row.ts';
 import { renderEntryRow } from './row.ts';
+import { parseParams, uniqueMethods } from './exec.ts';
 
 export type { PanelSendFn } from './row.ts';
 
 const MAX_VISIBLE = 200;
+
+/** DOM id of the exec form's method suggestion datalist. */
+const EXEC_METHODS_ID = `${PREFIX}-exec-methods`;
 
 /** Poll interval used while waiting for document.body. */
 const BODY_POLL_MS = 50;
@@ -124,12 +128,118 @@ export function mountPanel(store: LogStore, onSend?: PanelSendFn): PanelHandle {
   hideBtn.type = 'button';
   hideBtn.textContent = '×';
 
-  head.append(title, count, filter, sortBtn, exportBtn, clearBtn, hideBtn);
+  // Exec form: call an arbitrary method with custom JSON params (the vkma
+  // extension's Execute, adapted in-page). Hidden until the exec button
+  // toggles it; the form's state lives in the inputs themselves, so list
+  // re-renders (which never touch this section) do not reset it.
+  const execBtn = document.createElement('button');
+  execBtn.className = `${PREFIX}-btn`;
+  execBtn.type = 'button';
+  execBtn.textContent = 'exec';
+  execBtn.title = 'Execute a method with custom params';
+
+  const execSection = document.createElement('div');
+  execSection.className = `${PREFIX}-exec`;
+  execSection.style.display = 'none';
+
+  const methodInput = document.createElement('input');
+  methodInput.className = `${PREFIX}-exec-method`;
+  methodInput.type = 'text';
+  methodInput.placeholder = 'VKWebAppGetUserInfo';
+  methodInput.autocomplete = 'off';
+  methodInput.setAttribute('list', EXEC_METHODS_ID);
+
+  const methodsList = document.createElement('datalist');
+  methodsList.id = EXEC_METHODS_ID;
+
+  const paramsInput = document.createElement('textarea');
+  paramsInput.className = `${PREFIX}-exec-params`;
+  paramsInput.placeholder = '{"key": "value"}';
+  paramsInput.rows = 4;
+  paramsInput.spellcheck = false;
+
+  const execRow = document.createElement('div');
+  execRow.className = `${PREFIX}-exec-row`;
+
+  const execError = document.createElement('span');
+  execError.className = `${PREFIX}-exec-error`;
+
+  const execSendBtn = document.createElement('button');
+  execSendBtn.className = `${PREFIX}-btn`;
+  execSendBtn.type = 'button';
+  execSendBtn.textContent = 'send';
+
+  execRow.append(execError, execSendBtn);
+  execSection.append(methodInput, methodsList, paramsInput, execRow);
+
+  function showError(message: string): void {
+    execError.textContent = message;
+  }
+
+  function refreshMethodSuggestions(): void {
+    methodsList.replaceChildren(
+      ...uniqueMethods(store.all()).map((name) => {
+        const option = document.createElement('option');
+        option.value = name;
+        return option;
+      }),
+    );
+  }
+
+  function toggleExec(): void {
+    if (execSection.style.display !== 'none') {
+      execSection.style.display = 'none';
+      return;
+    }
+    refreshMethodSuggestions();
+    execSection.style.display = 'flex';
+    methodInput.focus();
+  }
+
+  // The sent request (and its response) land in the log via the onSend hook
+  // and the subscribe listener, grouped by request_id — the list below the
+  // form is the result view.
+  function doSend(): void {
+    const method = methodInput.value.trim();
+    if (!method) {
+      showError('method is required');
+      return;
+    }
+    const params = parseParams(paramsInput.value);
+    if (!params.ok) {
+      showError(params.error);
+      return;
+    }
+    showError('');
+    onSend?.(method, params.value);
+  }
+
+  execBtn.addEventListener('click', toggleExec);
+  execSendBtn.addEventListener('click', doSend);
+
+  // Cmd/Ctrl+Enter submits from either field. Plain Enter is left alone:
+  // with the datalist popup open it selects the highlighted suggestion, and
+  // Tab already moves between the fields.
+  function submitOnShortcut(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      doSend();
+    }
+  }
+  methodInput.addEventListener('keydown', submitOnShortcut);
+  paramsInput.addEventListener('keydown', submitOnShortcut);
+
+  // The form is pointless without a send callback: keep the toggle hidden.
+  if (onSend) {
+    head.append(title, count, filter, execBtn, sortBtn, exportBtn, clearBtn, hideBtn);
+  } else {
+    head.append(title, count, filter, sortBtn, exportBtn, clearBtn, hideBtn);
+  }
 
   const list = document.createElement('div');
   list.className = `${PREFIX}-list`;
 
-  root.append(head, list);
+  root.append(head, execSection, list);
 
   // The panel can be created before document.body exists (e.g. a CDN script
   // in <head>): defer the DOM insertion instead of throwing. show()/hide()

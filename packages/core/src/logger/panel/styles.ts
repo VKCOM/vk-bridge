@@ -29,6 +29,16 @@ export function ensureStyles(): void {
 .${PREFIX}-btn{font-size:11px;padding:2px 6px;border:1px solid #444;border-radius:4px;background:#2d2d2d;
   color:#ddd;cursor:pointer;flex:0 0 auto}
 .${PREFIX}-btn:hover{background:#3a3a3a}
+.${PREFIX}-exec{display:flex;flex-direction:column;gap:6px;padding:6px 8px;
+  background:#252526;border-bottom:1px solid #3a3a3a}
+.${PREFIX}-exec-method{font-size:11px;padding:2px 6px;border:1px solid #444;border-radius:4px;
+  background:#1e1e1e;color:#e8e8e8}
+.${PREFIX}-exec-params{font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  padding:4px 6px;border:1px solid #444;border-radius:4px;background:#1e1e1e;color:#e8e8e8;
+  resize:vertical;min-height:56px}
+.${PREFIX}-exec-row{display:flex;align-items:center;gap:6px}
+.${PREFIX}-exec-error{font-size:10px;color:#f48771;flex:1 1 auto;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .${PREFIX}-list{flex:1 1 auto;overflow-y:auto;padding:4px 0}
 .${PREFIX}-row{display:flex;align-items:flex-start;gap:6px;padding:3px 8px;border-bottom:1px solid #2a2a2a}
 .${PREFIX}-row:hover{background:#262626}

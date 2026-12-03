@@ -14,6 +14,7 @@ import {
   countUnseen,
 } from './logger/panel/groups.ts';
 import { bodyWithoutRequestId, dataToString } from './logger/panel/format.ts';
+import { parseParams, uniqueMethods } from './logger/panel/exec.ts';
 import type { VKBridge } from './types/bridge.ts';
 import type { LogEntry } from './logger/types.ts';
 
@@ -434,6 +435,61 @@ describe('whenBodyReady', () => {
     // The poll interval is 50ms; 150ms is comfortably past it.
     await new Promise((resolve) => setTimeout(resolve, 150));
     assert.strictEqual(calls, 1);
+  });
+});
+
+describe('exec form helpers', () => {
+  describe('parseParams', () => {
+    it('treats empty text as no params (empty object)', () => {
+      assert.deepStrictEqual(parseParams(''), { ok: true, value: {} });
+      assert.deepStrictEqual(parseParams('   '), { ok: true, value: {} });
+    });
+
+    it('parses a JSON object', () => {
+      assert.deepStrictEqual(parseParams('{"a":1,"b":"x"}'), {
+        ok: true,
+        value: { a: 1, b: 'x' },
+      });
+    });
+
+    it('rejects invalid JSON with the parser message', () => {
+      const result = parseParams('{a}');
+      assert.strictEqual(result.ok, false);
+      if (!result.ok) {
+        assert.ok(result.error.length > 0);
+      }
+    });
+
+    it('rejects arrays and scalars', () => {
+      for (const text of ['[1, 2]', '"str"', '42', 'null', 'true']) {
+        const result = parseParams(text);
+        assert.strictEqual(result.ok, false, text);
+        if (!result.ok) {
+          assert.strictEqual(result.error, 'Params must be a JSON object', text);
+        }
+      }
+    });
+  });
+
+  describe('uniqueMethods', () => {
+    it('returns unique sorted method names', () => {
+      const entries: LogEntry[] = [
+        entryOf({ method: 'VKWebAppInit', dir: 'out' }),
+        entryOf({ method: 'VKWebAppGetUserInfo', dir: 'out' }),
+        entryOf({ method: 'VKWebAppInitResult', dir: 'in' }),
+        entryOf({ method: 'VKWebAppInit', dir: 'in' }),
+      ];
+      assert.deepStrictEqual(uniqueMethods(entries), [
+        'VKWebAppGetUserInfo',
+        'VKWebAppInit',
+        'VKWebAppInitResult',
+      ]);
+    });
+
+    it('skips empty method names and empty input', () => {
+      assert.deepStrictEqual(uniqueMethods([entryOf({ method: '' })]), []);
+      assert.deepStrictEqual(uniqueMethods([]), []);
+    });
   });
 });
 
