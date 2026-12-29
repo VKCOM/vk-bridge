@@ -11,6 +11,10 @@ A package for integrating VK Mini Apps with official VK clients for iOS, Android
 
 - [core](./packages/core/README.md) – it is provide core API.
 
+## AI-assisted development
+
+Connect the MCP server from [VK Dev Agent Kit](https://github.com/VKCOM/vk-dev-agent-kit) to give your coding agent access to the latest VK Bridge documentation.
+
 ## Contributing
 
 Welcome to our [Contributing](./CONTRIBUTING.md) document.
